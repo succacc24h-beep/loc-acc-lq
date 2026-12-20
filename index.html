@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tool Lọc Acc Liên Quân (Web)</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; background: #ebf3fa; color: #1c2833; margin: 0; }
+    header { background: #0b5394; color: #fff; text-align: center; padding: 14px; font-weight: 700; font-size: 18px; }
+    .wrap { max-width: 920px; margin: 16px auto; padding: 0 12px; }
+    .card { background: #fff; border: 1px solid #c9dcef; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    .card h3 { margin: 0 0 10px; color: #0b5394; font-size: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .range-item { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .range-item input { width: 70px; padding: 4px 6px; }
+    .yn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; font-size: 13px; }
+    .yn-label { width: 90px; font-weight: 700; }
+    .note { background: #fff3cd; color: #856404; padding: 8px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; margin-top: 6px; }
+    button { background: #1565c0; color: #fff; border: 0; padding: 10px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #607d8b; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    progress { width: 100%; height: 18px; margin-top: 10px; }
+    .status { margin-top: 8px; font-size: 13px; font-weight: 600; color: #0b5394; }
+    .downloads { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <header>TOOL LỌC ACC LIÊN QUÂN — BẢN WEB TĨNH</header>
+  <div class="wrap">
+    <div class="card">
+      <h3>1. Chọn file nguồn (.txt)</h3>
+      <input type="file" id="fileInput" accept=".txt,text/plain" />
+    </div>
+
+    <div class="card">
+      <h3>2. RANK (bỏ trống = lấy tất cả)</h3>
+      <div class="row" id="rankBox"></div>
+    </div>
+
+    <div class="card">
+      <h3>3. Lọc theo khoảng số (để trống = bỏ qua)</h3>
+      <div class="grid-2" id="rangeBox"></div>
+    </div>
+
+    <div class="card">
+      <h3>4. Thông tin tài khoản</h3>
+      <div id="choiceBox"></div>
+      <div class="note">⚠ Lưu ý: Giữ nguyên ghi chú từ bản gốc về dữ liệu FB LIVE / FB DIE nếu tool check nguồn chưa chuẩn.</div>
+      <label class="yn-row" style="margin-top:8px;">
+        <input type="checkbox" id="vnOnly" />
+        <span>QUỐC GIA: Chỉ chọn duy nhất VN</span>
+      </label>
+    </div>
+
+    <div class="card">
+      <h3>5. Trạng thái (bỏ trống = lấy tất cả)</h3>
+      <div class="row" id="statusBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button id="startBtn" onclick="runFilter()">▶ BẮT ĐẦU LỌC</button>
+        <button class="secondary" onclick="resetFilters()">Đặt lại bộ lọc</button>
+      </div>
+      <progress id="progressBar" value="0" max="100"></progress>
+      <div class="status" id="statusText">Sẵn sàng (0%)</div>
+      <div class="downloads" id="downloadBox"></div>
+    </div>
+  </div>
+
+  <script>
+    const RANKS = ["K.Cương", "T.Anh", "Cao Thủ", "Chưa có", "Chiến tướng"];
+    const RANGES = ["LEVEL", "QH", "SKIN", "SÒ", "SS", "SSS", "ANIME", "OTHER"];
+    const YN_FIELDS = ["BAN", "EMAIL", "SDT", "CMND", "AUTHEN"];
+    const STATUSES = ["ACC FULL", "ACC DÍNH MAIL", "ACC DÍNH FB", "ACC TRẮNG", "ACC TRẮNG LỖI PASS"];
+
+    function initUI() {
+      const rankBox = document.getElementById("rankBox");
+      RANKS.forEach(r => {
+        rankBox.insertAdjacentHTML("beforeend", `<label><input type="checkbox" class="rank-cb" value="${r}"> ${r}</label>`);
+      });
+
+      const rangeBox = document.getElementById("rangeBox");
+      RANGES.forEach(f => {
+        rangeBox.insertAdjacentHTML("beforeend", `
+          <div class="range-item">
+            <strong style="width:65px">${f}:</strong>
+            <input type="number" id="min_${f}" placeholder="Min" />
+            <span>đến</span>
+            <input type="number" id="max_${f}" placeholder="Max" />
+          </div>
+        `);
+      });
+
+      const choiceBox = document.getElementById("choiceBox");
+      YN_FIELDS.forEach(f => {
+        choiceBox.insertAdjacentHTML("beforeend", renderRadioRow(f, ["TẤT CẢ", "YES", "NO"]));
+      });
+      choiceBox.insertAdjacentHTML("beforeend", renderRadioRow("FB", ["TẤT CẢ", "NO", "LIVE", "DIE"]));
+
+      const statusBox = document.getElementById("statusBox");
+      STATUSES.forEach(s => {
+        statusBox.insertAdjacentHTML("beforeend", `<label><input type="checkbox" class="status-cb" value="${s}"> ${s}</label>`);
+      });
+    }
+
+    function renderRadioRow(field, opts) {
+      const radios = opts.map((o, i) =>
+        `<label><input type="radio" name="choice_${field}" value="${o}" ${i === 0 ? "checked" : ""}> ${o}</label>`
+      ).join("");
+      return `<div class="yn-row"><span class="yn-label">${field}:</span>${radios}</div>`;
+    }
+
+    function resetFilters() {
+      document.querySelectorAll(".rank-cb, .status-cb").forEach(el => el.checked = false);
+      document.getElementById("vnOnly").checked = false;
+      RANGES.forEach(f => {
+        document.getElementById(`min_${f}`).value = "";
+        document.getElementById(`max_${f}`).value = "";
+      });
+      [...YN_FIELDS, "FB"].forEach(f => {
+        const first = document.querySelector(`input[name="choice_${f}"][value="TẤT CẢ"]`);
+        if (first) first.checked = true;
+      });
+    }
+
+    function parseLine(line) {
+      const data = {};
+      for (const part of line.split("|")) {
+        const trimmed = part.trim();
+        const idx = trimmed.indexOf(":");
+        if (idx === -1) continue;
+        const k = trimmed.slice(0, idx).trim().toUpperCase();
+        const v = trimmed.slice(idx + 1).trim();
+        if (k.startsWith("RESULT =") || k === "NAME") continue;
+        data[k] = v;
+      }
+      return data;
+    }
+
+    function extractFirstInt(text) {
+      if (!text) return null;
+      const cleaned = text.replace(/[.,]/g, "");
+      const m = cleaned.match(/-?\d+/);
+      return m ? parseInt(m[0], 10) : null;
+    }
+
+    function matches(data, filters) {
+      if (filters.ranks.length) {
+        const valRank = (data["RANK"] || "").toUpperCase();
+        if (!filters.ranks.some(r => valRank.includes(r.toUpperCase()))) return false;
+      }
+
+      for (const [field, [lo, hi]] of Object.entries(filters.ranges)) {
+        if (lo === null && hi === null) continue;
+        const num = extractFirstInt(data[field] || "");
+        if (num === null) return false;
+        if (lo !== null && num < lo) return false;
+        if (hi !== null && num > hi) return false;
+      }
+
+      for (const [field, expected] of Object.entries(filters.choices)) {
+        if (expected === "TẤT CẢ") continue;
+        const val = (data[field] || "").toUpperCase();
+        if (!(val === expected || val.startsWith(expected + " "))) return false;
+      }
+
+      if (filters.vnOnly) {
+        if ((data["QUỐC GIA"] || "").trim().toUpperCase() !== "VN") return false;
+      }
+
+      if (filters.statuses.length) {
+        const valStatus = (data["TRẠNG THÁI"] || "").trim().toUpperCase();
+        if (!filters.statuses.map(s => s.toUpperCase()).includes(valStatus)) return false;
+      }
+
+      return true;
+    }
+
+    function makeDownloadLink(filename, content, label) {
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.textContent = label;
+      a.style.cssText = "display:inline-block;padding:8px 14px;background:#2e7d32;color:#fff;border-radius:6px;text-decoration:none;font-weight:700;";
+      return a;
+    }
+
+    async function runFilter() {
+      const file = document.getElementById("fileInput").files[0];
+      if (!file) {
+        alert("Vui lòng chọn file nguồn (.txt)!");
+        return;
+      }
+
+      const ranges = {};
+      for (const f of RANGES) {
+        const sMin = document.getElementById(`min_${f}`).value.trim();
+        const sMax = document.getElementById(`max_${f}`).value.trim();
+        ranges[f] = [sMin === "" ? null : Number(sMin), sMax === "" ? null : Number(sMax)];
+      }
+
+      const choices = {};
+      for (const f of [...YN_FIELDS, "FB"]) {
+        choices[f] = document.querySelector(`input[name="choice_${f}"]:checked`).value;
+      }
+
+      const filters = {
+        ranks: [...document.querySelectorAll(".rank-cb:checked")].map(el => el.value),
+        statuses: [...document.querySelectorAll(".status-cb:checked")].map(el => el.value),
+        ranges,
+        choices,
+        vnOnly: document.getElementById("vnOnly").checked
+      };
+
+      const startBtn = document.getElementById("startBtn");
+      const progressBar = document.getElementById("progressBar");
+      const statusText = document.getElementById("statusText");
+      const downloadBox = document.getElementById("downloadBox");
+      downloadBox.innerHTML = "";
+      startBtn.disabled = true;
+
+      const text = await file.text();
+      const lines = text.split(/\r?\n/);
+      const matched = [];
+      const others = [];
+
+      const total = lines.length || 1;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.trim() !== "") {
+          const data = parseLine(line.trim());
+          if (matches(data, filters)) matched.push(line);
+          else others.push(line);
+        }
+        if (i % 500 === 0 || i === lines.length - 1) {
+          const pct = Math.round(((i + 1) / total) * 100);
+          progressBar.value = pct;
+          statusText.textContent = `Đang lọc... ${pct}% | TXT 1: ${matched.length} | TXT 2: ${others.length}`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+
+      const base = file.name.replace(/\.txt$/i, "");
+      downloadBox.appendChild(makeDownloadLink(`${base}_LOC_DUNG.txt`, matched.join("\n"), `⬇ Tải TXT 1 (${matched.length})`));
+      downloadBox.appendChild(makeDownloadLink(`${base}_CON_LAI.txt`, others.join("\n"), `⬇ Tải TXT 2 (${others.length})`));
+
+      statusText.textContent = `Hoàn tất 100%! TXT 1: ${matched.length} dòng | TXT 2: ${others.length} dòng`;
+      startBtn.disabled = false;
+    }
+
+    initUI();
+  </script>
+</body>
+</html>
